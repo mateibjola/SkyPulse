@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 
 interface Voice : AutoCloseable {
-  /** Whether the glasses' microphone could be hearing this voice rather than the wearer's. */
-  val audible: Boolean
+  /** How long ago this voice stopped talking, or 0 while it still is. */
+  val quietMillis: Long
 
   /** Queues [sentence] and returns at once. */
   suspend fun say(sentence: String)
@@ -35,9 +35,8 @@ class PhoneVoice(context: Context) : Voice {
   private var count = 0
   @Volatile private var quietSince = 0L
 
-  override val audible: Boolean
-    get() =
-        unfinished.value.isNotEmpty() || SystemClock.elapsedRealtime() - quietSince < ECHO_MILLIS
+  override val quietMillis: Long
+    get() = if (unfinished.value.isEmpty()) SystemClock.elapsedRealtime() - quietSince else 0
 
   private val attributes =
       AudioAttributes.Builder()
@@ -68,6 +67,7 @@ class PhoneVoice(context: Context) : Voice {
 
   override fun hush() {
     engine.stop()
+    if (unfinished.value.isNotEmpty()) quietSince = SystemClock.elapsedRealtime()
     unfinished.value = emptySet()
     audio.abandonAudioFocusRequest(focus)
   }
@@ -103,6 +103,5 @@ class PhoneVoice(context: Context) : Voice {
 
   private companion object {
     const val START_MILLIS = 10_000L
-    const val ECHO_MILLIS = 400L
   }
 }

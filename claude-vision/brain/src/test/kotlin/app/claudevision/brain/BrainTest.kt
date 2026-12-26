@@ -2,7 +2,13 @@ package app.claudevision.brain
 
 import java.time.ZonedDateTime
 import java.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -109,5 +115,46 @@ class BrainTest {
     claude.fail(401)
     val failure = runCatching { ask("hi") }.exceptionOrNull()!!
     assertEquals("Your Claude API key was rejected.", Brain.explain(failure))
+  }
+
+  @Test
+  fun `an account without credit is caught before the first conversation`() {
+    claude.fail(400, "Your credit balance is too low to access the Anthropic API.")
+    val failure = runCatching { runBlocking { brain.check() } }.exceptionOrNull()!!
+    assertEquals(
+        "Your Claude API account is out of credit. Add some in the Claude Console.",
+        Brain.explain(failure))
+  }
+
+  @Test
+  fun `a paused search carries on in its container`() {
+    claude.say("Let me see. ", stop = "pause_turn", container = "box-1")
+    claude.say("It's sunny.")
+    ask("what's the weather")
+
+    assertEquals(null, claude.requests[0]["container"])
+    assertEquals("box-1", claude.requests[1]["container"].asText())
+    assertEquals(listOf("Let me see.", "It's sunny."), spoken())
+  }
+
+  @Test
+  fun `stopping takes effect at once and isn't a failure`() = runBlocking {
+    claude.hang()
+    var failure: Throwable? = null
+    val turn =
+        launch(Dispatchers.IO) {
+          try {
+            brain.ask("hi") {}
+          } catch (thrown: Throwable) {
+            failure = thrown
+          }
+        }
+    withTimeout(20_000) { while (claude.requests.isEmpty()) delay(10) }
+    withTimeout(1_000) { turn.cancelAndJoin() }
+    assertTrue("$failure", failure is CancellationException)
+
+    claude.say("Fine.")
+    ask("again")
+    assertEquals(1, claude.requests.last()["messages"].size())
   }
 }

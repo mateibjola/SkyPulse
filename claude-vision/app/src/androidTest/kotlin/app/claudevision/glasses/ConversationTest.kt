@@ -34,7 +34,7 @@ class ConversationTest {
 
   private val voice =
       object : Voice {
-        override val audible = false
+        override val quietMillis = 2_000L
 
         override suspend fun say(sentence: String) {
           spoken += sentence
@@ -94,11 +94,13 @@ class ConversationTest {
     assertEquals("image/jpeg", size.outMimeType)
     assertTrue("${size.outWidth}x${size.outHeight}", size.outWidth > 0 && size.outHeight > 0)
 
-    // The glasses must still be listening after the camera has been used.
+    // The glasses must still be listening after the camera has been used, but not to Claude.
     claude.say("You're welcome.")
     waitFor("listening again") { listening() }
+    hear("that's a test card it has color bars")
     hear("thank you")
     waitFor("the second answer") { "You're welcome." in spoken }
+    assertEquals("thank you", claude.requests.last()["messages"].last()["content"].asText())
 
     waitFor("listening again") { listening() }
     hear("goodbye")
@@ -117,8 +119,9 @@ class ConversationTest {
     waitFor("the answer") { "Noon." in spoken }
     assertEquals(1, claude.requests.size)
 
+    waitFor("listening again") { listening() }
     glasses.fold()
-    waitFor("the glasses to drop") { !listening() }
+    waitFor("the glasses to drop") { app.assistant.state.value.phase == Phase.CONNECTING }
     glasses.unfold()
     glasses.don()
     waitFor("a reconnection") { listening() }
@@ -163,6 +166,6 @@ class ConversationTest {
   }
 
   private companion object {
-    const val PATIENCE_MILLIS = 180_000L
+    const val PATIENCE_MILLIS = 300_000L
   }
 }

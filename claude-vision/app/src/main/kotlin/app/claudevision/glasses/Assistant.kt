@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.claudevision.brain.Brain
 import app.claudevision.brain.BrainEvent
+import app.claudevision.brain.Echo
 import app.claudevision.brain.Phrases
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +38,7 @@ data class AssistantState(
     val phase: Phase = Phase.OFF,
     val lines: List<Line> = emptyList(),
     val problem: String? = null,
+    val paused: Boolean = false,
 )
 
 /** Runs the conversation: glasses hear, Claude thinks, glasses speak. Lives as long as the app. */
@@ -50,11 +52,16 @@ class Assistant(
   private val _state = MutableStateFlow(AssistantState())
   val state: StateFlow<AssistantState> = _state
 
+  private val echo = Echo()
   private var running: Job? = null
   private var turn: Job? = null
 
   fun start() {
-    if (running?.isActive == true) return
+    if (running?.isActive == true) {
+      // Android may have refused the service earlier, when the app was still in the background.
+      ConversationService.start(app)
+      return
+    }
     val key = settings.apiKey
     if (key == null) {
       _state.update { it.copy(problem = "Add your Claude API key first.") }
@@ -69,7 +76,7 @@ class Assistant(
       } catch (failure: Exception) {
         report(failure)
       } finally {
-        phase(Phase.OFF)
+        _state.update { it.copy(phase = Phase.OFF, paused = false) }
       }
     }
     ConversationService.start(app)
@@ -96,6 +103,7 @@ class Assistant(
           return
         } catch (lost: GlassesException) {
           if (!settings.alwaysOn) throw lost
+          phase(Phase.CONNECTING)
           report(lost)
         }
         delay(wait)
@@ -115,13 +123,16 @@ class Assistant(
     val heard = Channel<String>(Channel.UNLIMITED)
     val ready = CompletableDeferred<Unit>()
     val ears = launch {
-      glasses.listen(onReady = { ready.complete(Unit) }) { words ->
+      glasses.listen(
+          onReady = { ready.complete(Unit) },
+          onPaused = { paused -> _state.update { it.copy(paused = paused) } },
+      ) { words ->
         when {
           Phrases.isHush(words) -> {
             turn?.cancel()
             voice.hush()
           }
-          !voice.audible -> heard.trySend(words)
+          !echo.isEcho(words, voice.quietMillis) -> heard.trySend(words)
         }
       }
     }
@@ -184,15 +195,15 @@ class Assistant(
             val kept = if (before.isEmpty()) it.lines else it.lines.dropLast(1)
             it.copy(lines = kept + Line(true, line))
           }
-          voice.say(event.sentence)
+          say(voice, event.sentence)
         }
         BrainEvent.Looking -> {
           phase(Phase.LOOKING)
-          voice.say("Let me look.")
+          say(voice, "Let me look.")
         }
         BrainEvent.Searching -> {
           phase(Phase.SEARCHING)
-          voice.say("Let me check.")
+          say(voice, "Let me check.")
         }
       }
     }
@@ -201,8 +212,13 @@ class Assistant(
 
   private suspend fun speak(voice: Voice, words: String) {
     phase(Phase.SPEAKING)
-    voice.say(words)
+    say(voice, words)
     voice.finish()
+  }
+
+  private suspend fun say(voice: Voice, words: String) {
+    voice.say(words)
+    echo.said(words)
   }
 
   private fun phase(phase: Phase) = _state.update { it.copy(phase = phase) }

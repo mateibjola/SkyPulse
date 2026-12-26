@@ -2,6 +2,7 @@ package app.claudevision.glasses
 
 import android.app.Application
 import androidx.annotation.VisibleForTesting
+import com.meta.wearable.dat.core.Wearables
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,8 +22,10 @@ class ClaudeVisionApp : Application() {
     assistant = Assistant(this, settings)
   }
 
-  /** Call once Meta's SDK is up. */
-  fun listenForHeyMeta() {
-    if (heyMeta == null) heyMeta = scope.launch { answerHeyMeta { assistant.start() } }
+  /** Starts Meta's SDK. Safe to repeat, though the SDK itself may only be started once. */
+  fun startSdk(onProblem: (String) -> Unit) {
+    if (heyMeta != null) return
+    Wearables.initialize(this).onFailure { error, _ -> onProblem(error.description) }
+    heyMeta = scope.launch { answerHeyMeta { assistant.start() } }
   }
 }

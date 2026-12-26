@@ -7,6 +7,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 
 /** A local stand-in for the Claude API that streams scripted replies and records what it was sent. */
 class FakeClaude : AutoCloseable {
@@ -29,14 +30,19 @@ class FakeClaude : AutoCloseable {
       }
   val url = server.url("/").toString().removeSuffix("/")
 
-  fun fail(status: Int) {
-    val body = """{"type":"error","error":{"type":"x","message":"no"}}"""
+  /** Accepts the next question and then never answers it. */
+  fun hang() {
+    replies += MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+  }
+
+  fun fail(status: Int, message: String = "no") {
+    val body = """{"type":"error","error":{"type":"x","message":"$message"}}"""
     replies += MockResponse().setResponseCode(status).setHeader("x-should-retry", "false")
         .setHeader("content-type", "application/json").setBody(body)
   }
 
-  fun say(vararg deltas: String, stop: String = "end_turn") =
-      reply(stop, listOf(thinking(0)) + block(1, """{"type":"text","text":""}""",
+  fun say(vararg deltas: String, stop: String = "end_turn", container: String? = null) =
+      reply(stop, container = container, blocks = listOf(thinking(0)) + block(1, """{"type":"text","text":""}""",
           deltas.map { """{"type":"text_delta","text":${json.writeValueAsString(it)}}""" }))
 
   fun callLook(id: String) =
@@ -52,12 +58,13 @@ class FakeClaude : AutoCloseable {
           deltas.map { event("content_block_delta", """"index":$index,"delta":$it""") } +
           event("content_block_stop", """"index":$index""")
 
-  private fun reply(stop: String, blocks: List<String>) {
+  private fun reply(stop: String, blocks: List<String>, container: String? = null) {
     val usage = """{"input_tokens":1,"output_tokens":1}"""
+    val held = container?.let { ""","container":{"id":"$it","expires_at":"2030-01-01T00:00:00Z"}""" } ?: ""
     val body = event("message_start", """"message":{"id":"msg","type":"message","role":"assistant",
         "model":"m","content":[],"stop_reason":null,"stop_sequence":null,"usage":$usage}""") +
         blocks.joinToString("") +
-        event("message_delta", """"delta":{"stop_reason":"$stop","stop_sequence":null},"usage":$usage""") +
+        event("message_delta", """"delta":{"stop_reason":"$stop","stop_sequence":null$held},"usage":$usage""") +
         event("message_stop", null)
     replies += MockResponse().setHeader("content-type", "text/event-stream").setBody(body)
   }

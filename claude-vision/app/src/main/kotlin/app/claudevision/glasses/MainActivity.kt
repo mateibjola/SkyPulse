@@ -16,6 +16,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withResumed
 import app.claudevision.brain.Brain
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.types.Permission
@@ -23,7 +24,9 @@ import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.core.types.RegistrationState
 import com.meta.wearable.dat.core.voiceinvocations.isVoiceInvocationsIntent
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What still has to happen before the first conversation. */
 data class Setup(
@@ -33,6 +36,7 @@ data class Setup(
     val camera: Boolean = false,
     val key: Boolean = false,
     val checkingKey: Boolean = false,
+    val changingKey: Boolean = false,
     val problem: String? = null,
 ) {
   val done = bluetooth && connected && microphone && camera && key
@@ -82,6 +86,7 @@ class MainActivity : ComponentActivity() {
           onMicrophone = { askGlasses.launch(Permission.MICROPHONE) },
           onCamera = { askGlasses.launch(Permission.CAMERA) },
           onKey = ::saveKey,
+          onChangeKey = { setup = setup.copy(changingKey = !setup.changingKey, problem = null) },
           onGetKey = { startActivity(Intent(Intent.ACTION_VIEW, KEYS_PAGE.toUri())) },
       )
     }
@@ -100,7 +105,10 @@ class MainActivity : ComponentActivity() {
     setTurnScreenOn(true)
     lifecycleScope.launch {
       sdkReady.await()
+      withTimeoutOrNull(WAKE_MILLIS) { lifecycle.withResumed {} }
       app.assistant.start()
+      // Once it's connected the service keeps it going, and the phone can lock again.
+      app.assistant.state.first { it.phase != Phase.CONNECTING }
       setShowWhenLocked(false)
       setTurnScreenOn(false)
     }
@@ -110,11 +118,8 @@ class MainActivity : ComponentActivity() {
     val allowed = granted(Manifest.permission.BLUETOOTH_CONNECT)
     setup = setup.copy(bluetooth = allowed)
     if (!allowed || sdkReady.isCompleted) return
-    Wearables.initialize(applicationContext).onFailure { error, _ ->
-      setup = setup.copy(problem = error.description)
-    }
+    app.startSdk { setup = setup.copy(problem = it) }
     sdkReady.complete(Unit)
-    app.listenForHeyMeta()
 
     lifecycleScope.launch {
       Wearables.registrationErrorStream.collect { setup = setup.copy(problem = it.description) }
@@ -146,9 +151,9 @@ class MainActivity : ComponentActivity() {
     setup = setup.copy(checkingKey = true, problem = null)
     lifecycleScope.launch {
       try {
-        Brain(Brain.client(key.trim())) { ByteArray(0) }.prepare()
+        Brain(Brain.client(key.trim())) { ByteArray(0) }.check()
         app.settings.apiKey = key
-        setup = setup.copy(key = true, checkingKey = false)
+        setup = setup.copy(key = true, checkingKey = false, changingKey = false)
       } catch (failure: Exception) {
         setup = setup.copy(checkingKey = false, problem = Brain.explain(failure))
       }
@@ -159,6 +164,7 @@ class MainActivity : ComponentActivity() {
       checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
   private companion object {
+    const val WAKE_MILLIS = 3_000L
     const val KEYS_PAGE = "https://platform.claude.com/settings/keys"
   }
 }

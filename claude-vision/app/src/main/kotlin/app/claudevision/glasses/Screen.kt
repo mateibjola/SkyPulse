@@ -74,6 +74,7 @@ fun Screen(
     onMicrophone: () -> Unit,
     onCamera: () -> Unit,
     onKey: (String) -> Unit,
+    onChangeKey: () -> Unit,
     onGetKey: () -> Unit,
 ) {
   val now by state.collectAsStateWithLifecycle()
@@ -85,7 +86,7 @@ fun Screen(
           verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         item {
-          Orb(now.phase, enabled = setup.done || now.phase != Phase.OFF) {
+          Orb(now.phase, now.paused, enabled = setup.done || now.phase != Phase.OFF) {
             if (now.phase == Phase.OFF) onStart() else onStop()
           }
         }
@@ -98,8 +99,15 @@ fun Screen(
           item { Step("Allow the microphone", setup.microphone, setup.connected, onMicrophone) }
           item { Step("Allow the camera", setup.camera, setup.connected, onCamera) }
         }
-        if (!setup.key) item { KeyEntry(setup.checkingKey, onKey, onGetKey) }
+        if (!setup.key || setup.changingKey) {
+          item { KeyEntry(setup.checkingKey, onKey, onGetKey) }
+        }
         if (setup.done) item { AlwaysOn(alwaysOn, onAlwaysOn) }
+        if (setup.key) {
+          item {
+            TextButton(onChangeKey) { Text(if (setup.changingKey) "Keep my key" else "Change key") }
+          }
+        }
         items(now.lines.asReversed()) { Bubble(it) }
       }
     }
@@ -107,7 +115,7 @@ fun Screen(
 }
 
 @Composable
-private fun Orb(phase: Phase, enabled: Boolean, onClick: () -> Unit) {
+private fun Orb(phase: Phase, paused: Boolean, enabled: Boolean, onClick: () -> Unit) {
   val busy = phase != Phase.OFF
   val pulse by
       rememberInfiniteTransition(label = "pulse")
@@ -141,6 +149,7 @@ private fun Orb(phase: Phase, enabled: Boolean, onClick: () -> Unit) {
     }
     Text(
         when {
+          busy && paused -> "Paused. Tap the glasses."
           busy -> phase.label
           enabled -> "Tap to talk"
           else -> "Let's get you set up"

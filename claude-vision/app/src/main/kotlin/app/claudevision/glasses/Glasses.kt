@@ -15,8 +15,10 @@ import com.meta.wearable.dat.core.session.DeviceSessionState
 import com.meta.wearable.dat.core.types.DatError
 import com.meta.wearable.dat.core.types.DatResult
 import com.meta.wearable.dat.core.types.DeviceSessionError
+import com.meta.wearable.dat.core.types.LinkState
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
+import com.meta.wearable.dat.core.types.RegistrationState
 import com.meta.wearable.dat.speech.addSpeech
 import com.meta.wearable.dat.speech.types.SpeechState
 import java.io.ByteArrayOutputStream
@@ -24,10 +26,14 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,9 +49,14 @@ class Glasses {
 
   /**
    * Connects and listens until the glasses end the session (folded, out of range, flat battery),
-   * which throws. [onHeard] gets each finished phrase.
+   * which throws. [onHeard] gets each finished phrase. A tap on the glasses can pause them.
    */
-  suspend fun listen(onReady: () -> Unit, onHeard: (String) -> Unit): Nothing = coroutineScope {
+  suspend fun listen(
+      onReady: () -> Unit,
+      onPaused: (Boolean) -> Unit,
+      onHeard: (String) -> Unit,
+  ): Nothing = coroutineScope {
+    waitUntilReachable()
     val current = Wearables.createSession(AutoDeviceSelector()).orThrow()
     var problem: DeviceSessionError? = null
     try {
@@ -65,13 +76,34 @@ class Glasses {
       }
       session = current
       launch { keepHearing(current, onReady, onHeard) }
-      current.state.first { it == DeviceSessionState.STOPPED }
+      current.state.first {
+        onPaused(it == DeviceSessionState.PAUSED)
+        it == DeviceSessionState.STOPPED
+      }
       throw GlassesException(problem?.description ?: "The glasses disconnected.")
     } finally {
       session = null
       coroutineContext.cancelChildren()
       current.stop()
     }
+  }
+
+  /**
+   * "Hey Meta" launches the app before its own link to the glasses is up, and a session can't be
+   * opened until it is.
+   */
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private suspend fun waitUntilReachable() {
+    withTimeoutOrNull(ARRIVE_MILLIS) {
+      Wearables.registrationState.first { it == RegistrationState.REGISTERED }
+      Wearables.devices
+          .flatMapLatest { ids ->
+            val pairs = ids.mapNotNull { Wearables.devicesMetadata[it] }
+            if (pairs.isEmpty()) flowOf(false)
+            else combine(pairs) { all -> all.any { it.linkState == LinkState.CONNECTED } }
+          }
+          .first { it }
+    } ?: throw GlassesException("Your glasses aren't answering. Unfold them and bring them close.")
   }
 
   /** Speech recognition stops by itself now and then, notably around a photo. Start it again. */
@@ -88,6 +120,7 @@ class Glasses {
     }
     var failures = 0
     while (true) {
+      session.state.first { it == DeviceSessionState.STARTED } // It can't hear while paused.
       camera.withLock {} // Never restart in the middle of a photo.
       speech.start()
       val hearing =
@@ -96,6 +129,8 @@ class Glasses {
         failures = 0
         onReady()
         speech.state.first { it == SpeechState.STOPPED }
+      } else if (session.state.value != DeviceSessionState.STARTED) {
+        continue
       } else if (++failures == SPEECH_ATTEMPTS) {
         val reason = speech.errors.value?.description ?: "no answer from the glasses"
         throw GlassesException("The glasses can't recognise speech: $reason")
@@ -151,6 +186,7 @@ class Glasses {
       }
 
   private companion object {
+    const val ARRIVE_MILLIS = 20_000L
     const val CONNECT_MILLIS = 30_000L
     const val SPEECH_MILLIS = 10_000L
     const val SPEECH_ATTEMPTS = 4
@@ -158,7 +194,7 @@ class Glasses {
     const val PHOTO_MILLIS = 20_000L
     const val LONGEST_SIDE = 1568f
 
-    // A photo needs a running video stream, so run the smallest one there is.
+    // This way of taking a photo needs a running video stream, so run the smallest one there is.
     val LOW_POWER =
         StreamConfiguration(videoQuality = VideoQuality.LOW, frameRate = 7, compressVideo = true)
 

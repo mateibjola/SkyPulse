@@ -27,7 +27,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runInterruptible
 
 /** What Claude is doing while it answers, in the order it happens. */
@@ -59,6 +61,13 @@ class Brain(
   /** Checks the key and picks the newest Opus model. Worth calling early: it saves time later. */
   suspend fun prepare(): String = model ?: newestOpus().also { model = it }
 
+  /** Fails unless Claude really answers. An account without credit can still list the models. */
+  suspend fun check() {
+    val hello =
+        MessageCreateParams.builder().model(prepare()).maxTokens(16L).addUserMessage("Hi").build()
+    offThread { client.beta().messages().create(hello) }
+  }
+
   /**
    * Answers [words], calling [emit] as sentences arrive.
    *
@@ -70,9 +79,11 @@ class Brain(
     startFreshIfStale()
     val turn = history.toMutableList()
     turn += BetaMessageParam.ofUser(words)
+    var container: String? = null
 
     repeat(MAX_STEPS) {
-      val message = stream(usingModel, turn, emit)
+      val message = stream(usingModel, turn, container, emit)
+      container = message.container().map { it.id() }.orElse(container)
       val stop = message.stopReason().orElse(null)
       if (stop == BetaStopReason.REFUSAL) {
         emit(BrainEvent.Say("Sorry, I can't help with that one."))
@@ -100,6 +111,7 @@ class Brain(
   private suspend fun stream(
       usingModel: String,
       messages: List<BetaMessageParam>,
+      container: String?,
       emit: (BrainEvent) -> Unit,
   ): BetaMessage {
     val params =
@@ -116,9 +128,11 @@ class Brain(
             // If a safety classifier declines, let the API retry on another Claude model.
             .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
             .fallbacksDefault()
+            // A search that was paused halfway carries on in the container it started in.
+            .apply { container?.let { container(it) } }
             .build()
 
-    return runInterruptible(Dispatchers.IO) {
+    return offThread {
       val whole = BetaMessageAccumulator.create()
       val sentences = Sentences { emit(BrainEvent.Say(it)) }
       client.beta().messages().createStreaming(params).use { response ->
@@ -166,7 +180,7 @@ class Brain(
   }
 
   private suspend fun newestOpus(): String =
-      runInterruptible(Dispatchers.IO) {
+      offThread {
         client
             .models()
             .list()
@@ -175,6 +189,16 @@ class Brain(
             .maxByOrNull { it.createdAt() }
             ?.id() ?: error("This API key has no access to a Claude Opus model.")
       }
+
+  /** Runs [call] so that cancelling takes effect at once, even if the network is slow to let go. */
+  private suspend fun <T> offThread(call: () -> T): T {
+    val running = CoroutineScope(Dispatchers.IO).async { runInterruptible { call() } }
+    try {
+      return running.await()
+    } finally {
+      running.cancel()
+    }
+  }
 
   /** Old photos are paid for on every question, so a long silence starts a new conversation. */
   private fun startFreshIfStale() {
@@ -233,10 +257,18 @@ class Brain(
           is PermissionDeniedException -> "Your Claude API key isn't allowed to do that."
           is RateLimitException -> "Claude's usage limit was reached. Try again in a minute."
           is AnthropicServiceException ->
-              if (failure.statusCode() >= 500) "Claude is having trouble right now. Try again."
-              else "Claude rejected the request: ${failure.message}"
+              when {
+                failure.statusCode() >= 500 -> "Claude is having trouble right now. Try again."
+                isOutOfCredit(failure) ->
+                    "Your Claude API account is out of credit. Add some in the Claude Console."
+                else -> "Claude rejected the request. ${failure.apiMessage().orElse("")}".trim()
+              }
           is AnthropicIoException -> "I can't reach Claude. Check your internet connection."
           else -> failure.message ?: "Something went wrong."
         }
+
+    private fun isOutOfCredit(failure: AnthropicServiceException) =
+        failure.statusCode() == 402 ||
+            failure.apiMessage().orElse("").contains("credit balance", ignoreCase = true)
   }
 }
