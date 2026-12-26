@@ -75,7 +75,9 @@ fun Screen(
     onCamera: () -> Unit,
     onKey: (String) -> Unit,
     onChangeKey: () -> Unit,
+    onRemoveKey: () -> Unit,
     onGetKey: () -> Unit,
+    onDeveloperCenter: () -> Unit,
 ) {
   val now by state.collectAsStateWithLifecycle()
   MaterialTheme(colorScheme = Colors) {
@@ -95,6 +97,7 @@ fun Screen(
         }
         if (!setup.done) {
           item { Step("Allow Bluetooth", setup.bluetooth, true, onBluetooth) }
+          if (!setup.connected) item { MetaFirst(onDeveloperCenter) }
           item { Step("Connect your glasses", setup.connected, setup.bluetooth, onConnect) }
           item { Step("Allow the microphone", setup.microphone, setup.connected, onMicrophone) }
           item { Step("Allow the camera", setup.camera, setup.connected, onCamera) }
@@ -105,7 +108,12 @@ fun Screen(
         if (setup.done) item { AlwaysOn(alwaysOn, onAlwaysOn) }
         if (setup.key) {
           item {
-            TextButton(onChangeKey) { Text(if (setup.changingKey) "Keep my key" else "Change key") }
+            Row {
+              TextButton(onChangeKey) {
+                Text(if (setup.changingKey) "Keep my key" else "Change key")
+              }
+              TextButton(onRemoveKey) { Text("Remove key") }
+            }
           }
         }
         items(now.lines.asReversed()) { Bubble(it) }
@@ -168,6 +176,23 @@ private fun Step(title: String, done: Boolean, enabled: Boolean, onClick: () -> 
   ) {
     Text(title)
     Button(onClick, enabled = enabled && !done) { Text(if (done) "Done" else "Go") }
+  }
+}
+
+/** What only the wearer can do, over at Meta, before the glasses will talk to this app. */
+@Composable
+private fun MetaFirst(onDeveloperCenter: () -> Unit) {
+  Column(Modifier.card()) {
+    Text("First, turn on Developer Mode")
+    Text(
+        "1. Verify your account in Meta's Developer Center, and add this app there with Camera " +
+            "and Speech on. Its package name is app.claudevision.glasses.\n" +
+            "2. In the Meta AI app, open Settings > App Info and tap the version five times.",
+        Modifier.padding(top = 4.dp),
+        color = Colors.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    TextButton(onDeveloperCenter) { Text("Open Developer Center") }
   }
 }
 

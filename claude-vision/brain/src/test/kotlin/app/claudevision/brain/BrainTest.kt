@@ -118,9 +118,9 @@ class BrainTest {
   }
 
   @Test
-  fun `an account without credit is caught before the first conversation`() {
+  fun `an account without credit is explained`() {
     claude.fail(400, "Your credit balance is too low to access the Anthropic API.")
-    val failure = runCatching { runBlocking { brain.check() } }.exceptionOrNull()!!
+    val failure = runCatching { ask("hi") }.exceptionOrNull()!!
     assertEquals(
         "Your Claude API account is out of credit. Add some in the Claude Console.",
         Brain.explain(failure))

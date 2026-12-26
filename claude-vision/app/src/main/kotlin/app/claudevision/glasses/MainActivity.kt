@@ -87,7 +87,13 @@ class MainActivity : ComponentActivity() {
           onCamera = { askGlasses.launch(Permission.CAMERA) },
           onKey = ::saveKey,
           onChangeKey = { setup = setup.copy(changingKey = !setup.changingKey, problem = null) },
-          onGetKey = { startActivity(Intent(Intent.ACTION_VIEW, KEYS_PAGE.toUri())) },
+          onRemoveKey = {
+            app.assistant.stop()
+            app.settings.apiKey = null
+            setup = setup.copy(key = false, changingKey = false, problem = null)
+          },
+          onGetKey = { open(KEYS_PAGE) },
+          onDeveloperCenter = { open(DEVELOPER_CENTER) },
       )
     }
   }
@@ -155,7 +161,9 @@ class MainActivity : ComponentActivity() {
     setup = setup.copy(checkingKey = true, problem = null)
     lifecycleScope.launch {
       try {
-        Brain(Brain.client(key.trim())) { ByteArray(0) }.check()
+        // A real question, sent just as the glasses will send it, so that nothing is left to chance.
+        Brain(Brain.client(key.trim())) { error("The glasses aren't connected yet.") }
+            .ask("I'm testing the connection. Just say: ready.") {}
         app.settings.apiKey = key
         setup = setup.copy(key = true, checkingKey = false, changingKey = false)
       } catch (failure: Exception) {
@@ -164,11 +172,14 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private fun open(page: String) = startActivity(Intent(Intent.ACTION_VIEW, page.toUri()))
+
   private fun granted(permission: String) =
       checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
   private companion object {
     const val WAKE_MILLIS = 3_000L
     const val KEYS_PAGE = "https://platform.claude.com/settings/keys"
+    const val DEVELOPER_CENTER = "https://wearables.developer.meta.com/"
   }
 }

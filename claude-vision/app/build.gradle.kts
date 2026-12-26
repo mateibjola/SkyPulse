@@ -32,6 +32,12 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 
+  buildTypes {
+    // What goes on a phone: not debuggable, so nothing else can reach into its storage. It is
+    // signed with this computer's debug key, which is enough for installing it by hand.
+    release { signingConfig = signingConfigs.getByName("debug") }
+  }
+
   buildFeatures { compose = true }
 
   packaging {

@@ -61,13 +61,6 @@ class Brain(
   /** Checks the key and picks the newest Opus model. Worth calling early: it saves time later. */
   suspend fun prepare(): String = model ?: newestOpus().also { model = it }
 
-  /** Fails unless Claude really answers. An account without credit can still list the models. */
-  suspend fun check() {
-    val hello =
-        MessageCreateParams.builder().model(prepare()).maxTokens(16L).addUserMessage("Hi").build()
-    offThread { client.beta().messages().create(hello) }
-  }
-
   /**
    * Answers [words], calling [emit] as sentences arrive.
    *

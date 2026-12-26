@@ -16,6 +16,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -128,6 +129,36 @@ class ConversationTest {
     claude.say("Still here.")
     hear("Claude, are you there")
     waitFor("the second answer") { "Still here." in spoken }
+  }
+
+  @Test
+  fun hearsAgainAfterATapPausedTheGlasses() {
+    start()
+    glasses.services.captouch.tap()
+    waitFor("the pause") { app.assistant.state.value.paused }
+    glasses.services.captouch.tap()
+    waitFor("the glasses to go on") { !app.assistant.state.value.paused && listening() }
+
+    claude.say("Welcome back.")
+    waitFor("the answer") {
+      hear("are you there") // Again and again, because recognition restarts after a pause.
+      Thread.sleep(1_000)
+      "Welcome back." in spoken
+    }
+  }
+
+  @Test
+  fun waitsForGlassesThatConnectLate() {
+    glasses.powerOff()
+    screen.onActivity { app.assistant.start() }
+    Thread.sleep(2_000)
+    assertEquals(Phase.CONNECTING, app.assistant.state.value.phase)
+    assertNull(app.assistant.state.value.problem)
+
+    glasses.powerOn()
+    glasses.unfold()
+    glasses.don()
+    waitFor("the glasses to listen") { listening() }
   }
 
   @Test

@@ -122,18 +122,28 @@ class Glasses {
     while (true) {
       session.state.first { it == DeviceSessionState.STARTED } // It can't hear while paused.
       camera.withLock {} // Never restart in the middle of a photo.
+      if (speech.state.value != SpeechState.STOPPED) {
+        speech.stop()
+        withTimeoutOrNull(SPEECH_MILLIS) { speech.state.first { it == SpeechState.STOPPED } }
+      }
       speech.start()
       val hearing =
           withTimeoutOrNull(SPEECH_MILLIS) { speech.state.first { it == SpeechState.STARTED } }
       if (hearing != null) {
         failures = 0
         onReady()
-        speech.state.first { it == SpeechState.STOPPED }
+        // A pause may leave recognition looking started but deaf, so that restarts it too.
+        combine(session.state, speech.state) { glasses, ears ->
+              glasses != DeviceSessionState.STARTED || ears == SpeechState.STOPPED
+            }
+            .first { it }
       } else if (session.state.value != DeviceSessionState.STARTED) {
         continue
       } else if (++failures == SPEECH_ATTEMPTS) {
         val reason = speech.errors.value?.description ?: "no answer from the glasses"
-        throw GlassesException("The glasses can't recognise speech: $reason")
+        throw GlassesException(
+            "The glasses can't recognise speech ($reason). Check that Speech is turned on for " +
+                "Claude Vision in Meta's Developer Center.")
       }
       delay(RETRY_MILLIS)
     }

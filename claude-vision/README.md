@@ -16,7 +16,7 @@ glasses and a stand-in for Claude.
    request approval for Voice Invocations, and set the spoken name to "Claude Vision". Until that is
    approved, "Hey Meta" may not start the app, but its button does.
 3. In the Meta AI app: Settings > App Info, tap the version five times, turn on Developer Mode.
-4. Install the app, by opening the APK on the phone or with `./gradlew :app:installDebug`.
+4. Install the app, by opening the APK on the phone or with `./gradlew :app:installRelease`.
 5. Follow the steps on its screen. It asks for an API key from the
    [Claude Console](https://platform.claude.com/settings/keys), which needs credit. This is billed
    separately from a claude.ai subscription and doesn't share its memory or connectors.
