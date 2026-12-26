@@ -111,10 +111,10 @@ fun Screen(
         if (setup.key) {
           item {
             Row {
-              TextButton(onChangeKey) {
+              TextButton(onChangeKey, enabled = !setup.checkingKey) {
                 Text(if (setup.changingKey) "Keep my key" else "Change key")
               }
-              TextButton(onRemoveKey) { Text("Remove key") }
+              TextButton(onRemoveKey, enabled = !setup.checkingKey) { Text("Remove key") }
             }
           }
         }
@@ -187,9 +187,11 @@ private fun MetaFirst(onDeveloperCenter: () -> Unit) {
   Column(Modifier.card()) {
     Text("First, turn on Developer Mode")
     Text(
-        "1. Verify your account in Meta's Developer Center, and add this app there with Camera " +
-            "and Speech on. Its package name is app.claudevision.glasses.\n" +
-            "2. In the Meta AI app, open Settings > App Info and tap the version five times.",
+        "1. In Meta's Developer Center, verify your account and make your Meta account a test " +
+            "account. Then add this app: package name app.claudevision.glasses, Camera and " +
+            "Speech on, approval requested for Voice Invocations, spoken name \"Claude Vision\".\n" +
+            "2. In the Meta AI app, open Settings > App Info, tap the version five times, and " +
+            "switch on Developer Mode.",
         Modifier.padding(top = 4.dp),
         color = Colors.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,

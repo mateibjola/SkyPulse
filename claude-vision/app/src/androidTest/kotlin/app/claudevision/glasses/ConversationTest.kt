@@ -148,6 +148,29 @@ class ConversationTest {
   }
 
   @Test
+  fun hearsAgainAfterRecognitionEndsByItself() {
+    app.settings.alwaysOn = true
+    start()
+
+    glasses.services.speech.simulateError(1, "recognizer died")
+    claude.say("Back again.")
+    waitFor("an answer after an error") {
+      hear("Claude, are you there")
+      Thread.sleep(1_000)
+      "Back again." in spoken
+    }
+
+    waitFor("listening again") { listening() }
+    glasses.services.speech.simulateCompletion()
+    claude.say("Still here.")
+    waitFor("an answer after it completed") {
+      hear("Claude, can you still hear me")
+      Thread.sleep(1_000)
+      "Still here." in spoken
+    }
+  }
+
+  @Test
   fun waitsForGlassesThatConnectLate() {
     glasses.powerOff()
     screen.onActivity { app.assistant.start() }

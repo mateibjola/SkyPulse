@@ -35,6 +35,8 @@ class Echo {
       // Too short to judge by likeness, so only the very end of what was said counts.
       return quietMillis < TAIL_MILLIS && said.takeLast(words.size + 1).containsAll(words)
     }
+    // A question about what was just said is mostly its words, but starts with one of its own.
+    if (words.first() in ASKING && words.first() !in said) return false
     val window = words.size * 3 / 2
     val best =
         (0..max(0, said.size - window)).maxOf { from ->
@@ -73,5 +75,8 @@ class Echo {
     const val FEW_WORDS = 3
     /** Recognition mishears the odd word of an echo. */
     const val LIKENESS = 0.6
+    val ASKING =
+        setOf("what", "whats", "who", "whos", "where", "wheres", "when", "why", "how", "which",
+            "can", "could", "do", "does", "did", "should", "would", "tell", "show")
   }
 }

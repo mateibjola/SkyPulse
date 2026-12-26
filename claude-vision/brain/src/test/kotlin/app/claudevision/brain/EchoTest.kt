@@ -27,6 +27,8 @@ class EchoTest {
     assertFalse(echo.isEcho("thank you", 2_000))
     assertFalse(echo.isEcho("what does it eat in the winter", 2_000))
     assertFalse(echo.isEcho("is it common in Mexico too", 3_000))
+    assertFalse(echo.isEcho("why is it common in south Texas", 3_000))
+    assertFalse(echo.isEcho("does it eat insects and fruit", 3_000))
     assertFalse(echo.isEcho("green jay", 5_000))
     assertFalse(echo.isEcho("Claude, is it common in south Texas", 2_000))
     assertFalse(echo.isEcho("is it common in south Texas", 9_000))

@@ -28,6 +28,8 @@ in `local.properties` and build it yourself.
 
 - Say "Hey Meta, start Claude Vision", or tap the button in the app. Then just talk. Ask "what's
   this?" and it looks.
+- If it misses a follow-up question, start with "Claude". Right after it has spoken it ignores
+  anything that sounds like its own words coming back.
 - "Stop" interrupts. "Goodbye", or 90 seconds of silence, ends the conversation. Until then
   everything the glasses hear is sent to Claude, including other people.
 - With **Always on**, it reconnects by itself and only answers when you start with "Claude". Start it

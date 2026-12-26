@@ -2,6 +2,7 @@ package app.claudevision.glasses
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.os.SystemClock
 import com.meta.wearable.dat.camera.addCamera
 import com.meta.wearable.dat.camera.removeCamera
 import com.meta.wearable.dat.camera.types.PhotoData
@@ -19,6 +20,7 @@ import com.meta.wearable.dat.core.types.LinkState
 import com.meta.wearable.dat.core.types.Permission
 import com.meta.wearable.dat.core.types.PermissionStatus
 import com.meta.wearable.dat.core.types.RegistrationState
+import com.meta.wearable.dat.speech.Speech
 import com.meta.wearable.dat.speech.addSpeech
 import com.meta.wearable.dat.speech.types.SpeechState
 import java.io.ByteArrayOutputStream
@@ -31,9 +33,12 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -113,32 +118,33 @@ class Glasses {
       onHeard: (String) -> Unit,
   ) = coroutineScope {
     val speech = session.addSpeech().orThrow()
+    var lastHeard = 0L
     launch(start = CoroutineStart.UNDISPATCHED) {
       speech.transcriptions.collect { result ->
-        if (result != null && result.isFinal && result.text.isNotBlank()) onHeard(result.text)
+        if (result == null) return@collect
+        lastHeard = SystemClock.elapsedRealtime()
+        if (result.isFinal && result.text.isNotBlank()) onHeard(result.text)
       }
     }
     var failures = 0
     while (true) {
       session.state.first { it == DeviceSessionState.STARTED } // It can't hear while paused.
       camera.withLock {} // Never restart in the middle of a photo.
-      if (speech.state.value != SpeechState.STOPPED) {
-        speech.stop()
-        withTimeoutOrNull(SPEECH_MILLIS) { speech.state.first { it == SpeechState.STOPPED } }
-      }
+      // Even when recognition ended by itself, start() does nothing until stop() has been called.
+      speech.stop()
+      withTimeoutOrNull(SPEECH_MILLIS) { speech.state.first { it == SpeechState.STOPPED } }
       speech.start()
-      val hearing =
+      val began = SystemClock.elapsedRealtime()
+      lastHeard = began
+      val started =
           withTimeoutOrNull(SPEECH_MILLIS) { speech.state.first { it == SpeechState.STARTED } }
-      if (hearing != null) {
-        failures = 0
+      if (started != null) {
         onReady()
-        // A pause may leave recognition looking started but deaf, so that restarts it too.
-        combine(session.state, speech.state) { glasses, ears ->
-              glasses != DeviceSessionState.STARTED || ears == SpeechState.STOPPED
-            }
-            .first { it }
-      } else if (session.state.value != DeviceSessionState.STARTED) {
-        continue
+        awaitDeafness(session, speech) { lastHeard }
+      }
+      if (session.state.value != DeviceSessionState.STARTED) continue
+      if (started != null && SystemClock.elapsedRealtime() - began > STEADY_MILLIS) {
+        failures = 0
       } else if (++failures == SPEECH_ATTEMPTS) {
         val reason = speech.errors.value?.description ?: "no answer from the glasses"
         throw GlassesException(
@@ -147,6 +153,37 @@ class Glasses {
       }
       delay(RETRY_MILLIS)
     }
+  }
+
+  /**
+   * Returns once recognition has ended, or may have. When it ends with an error or just completes,
+   * the SDK goes on reporting STARTED, and for completing there is no signal at all. So a long time
+   * without a word counts too.
+   */
+  private suspend fun awaitDeafness(
+      session: DeviceSession,
+      speech: Speech,
+      lastHeard: () -> Long,
+  ) {
+    var known = speech.errors.value // Left over from last time, until the SDK clears it.
+    merge<Any?>(
+            session.state.filter { it != DeviceSessionState.STARTED },
+            speech.state.filter { it == SpeechState.STOPPED },
+            speech.errors.filter { error ->
+              val isNew = error != null && error != known
+              if (error == null) known = null
+              isNew
+            },
+            flow {
+              while (true) {
+                val left = lastHeard() + QUIET_MILLIS - SystemClock.elapsedRealtime()
+                if (left <= 0) break
+                delay(left)
+              }
+              emit(Unit)
+            },
+        )
+        .first()
   }
 
   /** A JPEG of what the wearer sees. The camera is on only for as long as this takes. */
@@ -201,6 +238,8 @@ class Glasses {
     const val SPEECH_MILLIS = 10_000L
     const val SPEECH_ATTEMPTS = 4
     const val RETRY_MILLIS = 750L
+    const val STEADY_MILLIS = 5_000L
+    const val QUIET_MILLIS = 60_000L
     const val PHOTO_MILLIS = 20_000L
     const val LONGEST_SIDE = 1568f
 
