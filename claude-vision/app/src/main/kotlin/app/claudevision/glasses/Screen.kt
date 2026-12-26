@@ -80,6 +80,8 @@ fun Screen(
     onDeveloperCenter: () -> Unit,
 ) {
   val now by state.collectAsStateWithLifecycle()
+  // Kept up here, where a failed check or a scroll can't wipe what was pasted.
+  var key by remember(setup.key, setup.changingKey) { mutableStateOf("") }
   MaterialTheme(colorScheme = Colors) {
     Surface(Modifier.fillMaxSize(), color = Colors.background) {
       LazyColumn(
@@ -103,7 +105,7 @@ fun Screen(
           item { Step("Allow the camera", setup.camera, setup.connected, onCamera) }
         }
         if (!setup.key || setup.changingKey) {
-          item { KeyEntry(setup.checkingKey, onKey, onGetKey) }
+          item { KeyEntry(key, { key = it }, setup.checkingKey, { onKey(key) }, onGetKey) }
         }
         if (setup.done) item { AlwaysOn(alwaysOn, onAlwaysOn) }
         if (setup.key) {
@@ -197,12 +199,17 @@ private fun MetaFirst(onDeveloperCenter: () -> Unit) {
 }
 
 @Composable
-private fun KeyEntry(checking: Boolean, onKey: (String) -> Unit, onGetKey: () -> Unit) {
-  var key by remember { mutableStateOf("") }
+private fun KeyEntry(
+    key: String,
+    onEdit: (String) -> Unit,
+    checking: Boolean,
+    onSave: () -> Unit,
+    onGetKey: () -> Unit,
+) {
   Column(Modifier.card(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     OutlinedTextField(
         key,
-        { key = it },
+        onEdit,
         Modifier.fillMaxWidth(),
         label = { Text("Claude API key") },
         singleLine = true,
@@ -210,7 +217,7 @@ private fun KeyEntry(checking: Boolean, onKey: (String) -> Unit, onGetKey: () ->
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
       TextButton(onGetKey) { Text("Get a key") }
-      Button({ onKey(key) }, enabled = key.isNotBlank() && !checking) {
+      Button(onSave, enabled = key.isNotBlank() && !checking) {
         Text(if (checking) "Checking" else "Save")
       }
     }
