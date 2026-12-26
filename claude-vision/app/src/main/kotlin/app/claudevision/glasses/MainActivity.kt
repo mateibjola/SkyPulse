@@ -118,7 +118,11 @@ class MainActivity : ComponentActivity() {
     val allowed = granted(Manifest.permission.BLUETOOTH_CONNECT)
     setup = setup.copy(bluetooth = allowed)
     if (!allowed || sdkReady.isCompleted) return
-    app.startSdk { setup = setup.copy(problem = it) }
+    app.startSdk()?.let {
+      // Nothing else in the SDK may be touched now, so hold setup at the step that retries this.
+      setup = setup.copy(bluetooth = false, problem = it)
+      return
+    }
     sdkReady.complete(Unit)
 
     lifecycleScope.launch {

@@ -28,7 +28,8 @@ class EchoTest {
     assertFalse(echo.isEcho("what does it eat in the winter", 2_000))
     assertFalse(echo.isEcho("is it common in Mexico too", 3_000))
     assertFalse(echo.isEcho("green jay", 5_000))
-    assertFalse(echo.isEcho("that's likely a green jay", 25_000))
+    assertFalse(echo.isEcho("Claude, is it common in south Texas", 2_000))
+    assertFalse(echo.isEcho("is it common in south Texas", 9_000))
     assertFalse(Echo().isEcho("what is this", 2_000))
   }
 }

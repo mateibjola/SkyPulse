@@ -12,8 +12,9 @@ glasses and a stand-in for Claude.
 1. In the [Wearables Developer Center](https://wearables.developer.meta.com/), verify your developer
    account (as a business, or with ID) and add your Meta account as a designated test account. Meta
    has required both for Developer Mode since 9 December 2026.
-2. There, add an app with the package name `app.claudevision.glasses`, turn on Camera, Speech and
-   Voice Invocations, and set the spoken name to "Claude Vision".
+2. There, add an app with the package name `app.claudevision.glasses`, turn on Camera and Speech,
+   request approval for Voice Invocations, and set the spoken name to "Claude Vision". Until that is
+   approved, "Hey Meta" may not start the app, but its button does.
 3. In the Meta AI app: Settings > App Info, tap the version five times, turn on Developer Mode.
 4. Install the app, by opening the APK on the phone or with `./gradlew :app:installDebug`.
 5. Follow the steps on its screen. It asks for an API key from the

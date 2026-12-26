@@ -28,6 +28,7 @@ class Echo {
       said.clear()
       return false
     }
+    if (Phrases.afterName(heard) != null) return false // Someone calling Claude is never ignored.
     val words = words(heard)
     if (words.isEmpty()) return false
     if (words.size < FEW_WORDS) {
@@ -66,7 +67,8 @@ class Echo {
     /** Nobody can answer and be recognised faster than this, so it can only be the app. */
     const val DEAF_MILLIS = 1_500L
     const val TAIL_MILLIS = 4_000L
-    const val MEMORY_MILLIS = 20_000L
+    /** Longer would catch no more echoes, only questions that reuse Claude's words. */
+    const val MEMORY_MILLIS = 8_000L
     const val MEMORY_WORDS = 400
     const val FEW_WORDS = 3
     /** Recognition mishears the odd word of an echo. */
